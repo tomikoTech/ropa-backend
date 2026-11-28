@@ -221,10 +221,10 @@ const ROUTE_MODULES: Record<string, string> = {
   pos: 'sales',
   promoters: 'sales',
 
-  // La búsqueda del catálogo es la que usa el POS para saber qué vender, así
-  // que pertenece a Ventas y no a Productos: un cajero tiene que poder
-  // encontrar la mercancía sin que eso le abra la administración del catálogo
-  // (ni los costos: el controlador los quita si no tiene permiso de Productos).
+  // La búsqueda del catálogo no le abre a nadie la administración del catálogo
+  // (ni los costos: los quita el interceptor si no tiene permiso de Productos).
+  // Sus dos `GET` están en ALWAYS_ALLOWED; lo que quede bajo esta ruta se
+  // sigue contando como Ventas.
   'products/search': 'sales',
 
   // El historial de las dos carteras. Se lee con el mismo permiso que la
@@ -345,6 +345,12 @@ const ALWAYS_ALLOWED: Record<string, string> = {
   // lectura del catálogo —nombre, foto y existencias, sin costos— y lo que
   // se haga después sí pasa por la matriz.
   'GET products/search/pos-catalog': 'Buscador de productos compartido',
+  // El mismo buscador en su forma de renglones (`VariantSearch`): es el que
+  // usan Compras, Traslados, Ajustes y Producción. Seguía atado a Ventas, y en
+  // Distri Amber el rol de Producción no podía encontrar ni una esencia para
+  // ingresar la factura (Andrea, 2026-11-28). El costo lo sigue quitando
+  // `CostVisibilityInterceptor` a quien no puede ver Productos.
+  'GET products/search': 'Buscador de productos compartido',
   // Si el cajero tiene el turno cerrado, el POS se lo dice antes de que arme
   // el carrito. Atarlo al permiso de Caja escondía el aviso justo de quien lo
   // necesita —el cajero, que casi nunca tiene ese permiso— y lo dejaba

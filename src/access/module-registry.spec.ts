@@ -142,7 +142,9 @@ describe('ruta → módulo', () => {
     // Quien revende no tiene permiso de Ventas —ni lo necesita— y aun así
     // manda su comprobante por WhatsApp. Si este prefijo cayera en `sales`,
     // el revendedor recibiría un 403 justo al terminar de vender.
-    expect(moduleForPath('/api/documentos/terceros/factura')).toBe('consignments');
+    expect(moduleForPath('/api/documentos/terceros/factura')).toBe(
+      'consignments',
+    );
     expect(moduleForPath('/api/documentos/ventas/abc/factura')).toBe('sales');
     expect(moduleForPath('/api/documentos/clientes/abc/estado-de-cuenta')).toBe(
       'accounts-receivable',
@@ -314,6 +316,11 @@ describe('resolvePermission', () => {
     // módulo, un bodeguero no podría buscar en su propia pantalla.
     expect(
       resolvePermission('GET', '/api/products/search/pos-catalog'),
+    ).toBeNull();
+    // Y el de renglones, el que usan Compras y Producción (Distri Amber: el rol
+    // de Producción no encontraba esencias para ingresar la factura).
+    expect(
+      resolvePermission('GET', '/api/products/search?q=esencia&type=TODOS'),
     ).toBeNull();
     // Pero administrar el catálogo sigue siendo de Productos.
     expect(resolvePermission('GET', '/api/products')).toEqual({

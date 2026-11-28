@@ -353,7 +353,7 @@ describe('Perfil de negocio: perfumería (e2e)', () => {
     expect(fila.shipping_address).toBe('CC Unico local 12');
   }, 120000);
 
-  it('la cuenta de producción recibe la compra y no ve las ventas', async () => {
+  it('la cuenta de producción ingresa y recibe compras, encuentra la esencia y no ve las ventas', async () => {
     const h = con(tokenPerfumeria);
     const rol = await request(app.getHttpServer())
       .post('/api/access/roles')
@@ -443,6 +443,37 @@ describe('Perfil de negocio: perfumería (e2e)', () => {
       .get('/api/pos/sales')
       .set(cesar)
       .expect(403);
+
+    // Andrea, 2026-11-28: «que César empiece a meter en las facturas las
+    // esencias que van llegando… no le salen las opciones de las esencias».
+    // El buscador estaba atado a Ventas y le respondía 403.
+    const busca = await request(app.getHttpServer())
+      .get(
+        `/api/products/search?q=${encodeURIComponent(`Esencia compra ${ts}`)}&limit=100&type=TODOS`,
+      )
+      .set(cesar)
+      .expect(200);
+    const hallada = (busca.body as { id: string }[]).find(
+      (v) => v.id === p.body.variants[0].id,
+    );
+    expect(hallada).toBeDefined();
+    // Sin permiso de Ventas, sigue sin ver las ventas; el buscador no le abre más.
+    const propia = await request(app.getHttpServer())
+      .post('/api/purchases')
+      .set(cesar)
+      .send({
+        supplierId: sup.body.id,
+        warehouseId: wh.body.id,
+        items: [
+          {
+            variantId: p.body.variants[0].id,
+            quantityOrdered: 50,
+            unitCost: 500,
+          },
+        ],
+      })
+      .expect(201);
+    expect(propia.body.accountsPayable).toHaveLength(1);
   }, 120000);
 
   it('un frasco o una esencia no se publican ni salen en la tienda online', async () => {

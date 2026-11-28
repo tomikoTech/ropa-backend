@@ -118,7 +118,7 @@ describe('Permisos granulares (e2e)', () => {
 
   // ── Catálogo y plantillas ─────────────────────────────────────────────────
 
-  it('GET /access/catalog → módulos, las 4 acciones y las 8 plantillas', async () => {
+  it('GET /access/catalog → módulos, las 4 acciones y las 9 plantillas', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/access/catalog')
       .set(auth(adminToken))
@@ -139,6 +139,7 @@ describe('Permisos granulares (e2e)', () => {
       'Vendedor externo',
       'Vendedor (cobra directo)',
       'Jefe de Bodega',
+      'Producción (perfumería)',
       'Inventario',
       'Consulta',
     ]);

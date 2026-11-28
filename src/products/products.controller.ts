@@ -188,8 +188,8 @@ export class ProductsController {
     @Query('marca') marca?: string,
     @Query('genero') genero?: string,
   ) {
-    // Esta búsqueda es la que usa el POS para saber qué vender, así que la puede
-    // llamar quien tenga permiso de Ventas (ver `module-registry.ts`). Trae el
+    // El buscador compartido (POS, Compras, Traslados, Producción): lo puede
+    // llamar cualquier usuario de la tienda (ver `module-registry.ts`). Trae el
     // producto completo, **con su costo**, pero de eso se encarga
     // `CostVisibilityInterceptor`: si quien pregunta no puede ver Productos, el
     // costo no sale — aquí ni en ningún otro endpoint.
