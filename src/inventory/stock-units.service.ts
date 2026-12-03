@@ -51,6 +51,7 @@ import { Stand } from './entities/stand.entity.js';
 import { StoreSettings } from '../storefront/entities/store-settings.entity.js';
 import { Shelf } from './entities/shelf.entity.js';
 import { sortSizes } from './box-description.js';
+import { cuantoBajaLaExistencia } from './baja-de-codigo.js';
 import {
   StockLedgerService,
   type MotivoMovimiento,
@@ -2075,16 +2076,50 @@ export class StockUnitsService {
       // deja el rastro aquí, y al ledger se le mueve **solo el agregado**
       // (`bultosYaMovidos: true`). Así las dos cuentas siguen dando lo mismo sin
       // depender de si el producto tiene activado el seguimiento por unidad.
-      await this.ledger.mover(manager, {
-        variantId: unit.variantId,
-        warehouseId: unit.warehouseId,
-        cantidad: -unit.quantity,
-        motivo: 'ADJUSTMENT',
-        notas: nota,
-        usuarioId: userId,
-        bultosYaMovidos: true,
-        tenantId,
+      //
+      // Si hay más códigos que existencia, el código que se da de baja es el
+      // que sobraba y la existencia no baja por él (ver `baja-de-codigo.ts`).
+      // Antes restaba siempre, y en AMAWAD una etiqueta fantasma se llevó un
+      // par real: la caja quedó con 24 y la existencia en 23.
+      const stock = await manager.getRepository(Stock).findOne({
+        where: {
+          variantId: unit.variantId,
+          warehouseId: unit.warehouseId,
+          tenantId,
+        },
+        lock: { mode: 'pessimistic_write' },
       });
+      const enCodigos = await manager
+        .getRepository(StockUnit)
+        .createQueryBuilder('u')
+        .select('COALESCE(SUM(u.quantity), 0)', 'total')
+        .where('u.tenantId = :tenantId', { tenantId })
+        .andWhere('u.variantId = :variantId', { variantId: unit.variantId })
+        .andWhere('u.warehouseId = :warehouseId', {
+          warehouseId: unit.warehouseId,
+        })
+        .andWhere('u.status = :status', { status: StockUnitStatus.IN_STOCK })
+        .getRawOne<{ total: string }>();
+      const baja = cuantoBajaLaExistencia({
+        delCodigo: unit.quantity,
+        existencia: Number(stock?.quantity ?? 0),
+        enCodigos: Number(enCodigos?.total ?? 0),
+      });
+      if (baja > 0) {
+        await this.ledger.mover(manager, {
+          variantId: unit.variantId,
+          warehouseId: unit.warehouseId,
+          cantidad: -baja,
+          motivo: 'ADJUSTMENT',
+          notas:
+            baja === unit.quantity
+              ? nota
+              : `${nota} · ${unit.quantity - baja} sin par detrás: la existencia ya no la contaba`,
+          usuarioId: userId,
+          bultosYaMovidos: true,
+          tenantId,
+        });
+      }
 
       const unitRepo = manager.getRepository(StockUnit);
       unit.status = StockUnitStatus.WRITTEN_OFF;
@@ -2098,7 +2133,11 @@ export class StockUnitsService {
           referenceType: 'MANUAL_WRITE_OFF',
           referenceId: null,
           userId,
-          metadata: { barcode: unit.barcode, motivo: motivo?.trim() || null },
+          metadata: {
+            barcode: unit.barcode,
+            motivo: motivo?.trim() || null,
+            existenciaQueBajo: baja,
+          },
           tenantId,
         }),
       );
@@ -2224,7 +2263,7 @@ export class StockUnitsService {
     }
 
     if (alcance === AlcanceRecosteo.VENDIDOS) {
-      const [fila] = (await this.unitRepo.query(
+      const [fila] = await this.unitRepo.query(
         `SELECT COUNT(*)::int AS afectados,
                 MIN(s.created_at) AS desde,
                 MAX(s.created_at) AS hasta
@@ -2233,7 +2272,7 @@ export class StockUnitsService {
            JOIN sales s ON s.id = si.sale_id
           WHERE v.product_id = $1 AND si.tenant_id = $2`,
         [productId, tenantId],
-      )) as { afectados: number; desde: string | null; hasta: string | null }[];
+      );
       return {
         alcance,
         afectados: fila?.afectados ?? 0,
@@ -2243,13 +2282,13 @@ export class StockUnitsService {
     }
 
     const soloEnCero = alcance === AlcanceRecosteo.COSTO_CERO;
-    const [fila] = (await this.unitRepo.query(
+    const [fila] = await this.unitRepo.query(
       `SELECT COUNT(*)::int AS afectados
          FROM stock_units
         WHERE product_id = $1 AND tenant_id = $2 AND status = 'IN_STOCK'
           ${soloEnCero ? 'AND (cost IS NULL OR cost = 0)' : ''}`,
       [productId, tenantId],
-    )) as { afectados: number }[];
+    );
     return {
       alcance,
       afectados: fila?.afectados ?? 0,

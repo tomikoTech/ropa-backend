@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { setupTestApp, loginAsAdmin, teardownTestApp } from './helpers/setup';
 
 /**
@@ -359,6 +360,37 @@ describe('Detallar individual: costo, referencia y baja (e2e)', () => {
         .send({ motivo: 'otra vez' })
         .expect(400);
       expect(String(res.body.message)).toMatch(/solo se da de baja/i);
+    });
+
+    /**
+     * AMAWAD, 2026-12-03: una etiqueta sin par detrás (25 códigos para 24
+     * pares) se dio de baja desde los faltantes del conteo y se llevó un par
+     * real. La caja quedó con 24, la existencia en 23, y no se dejaba abrir.
+     */
+    it('una etiqueta de más se da de baja sin restar un par que sí existe', async () => {
+      const antes = await existenciaDe(varianteA);
+      const ds = app.get(DataSource);
+      const fantasma = `FANTASMA${ts}`;
+      const [fila] = (await ds.query(
+        `INSERT INTO stock_units (tenant_id, barcode, kind, status, product_id, variant_id, warehouse_id, quantity, cost)
+         SELECT tenant_id, $1, 'UNIT', 'IN_STOCK', product_id, variant_id, warehouse_id, 1, cost
+           FROM stock_units WHERE id = $2
+         RETURNING id`,
+        [fantasma, cajas[0].id],
+      )) as { id: string }[];
+
+      await request(app.getHttpServer())
+        .post(`/api/stock-units/${fila.id}/baja`)
+        .set(auth())
+        .send({ motivo: 'FALTANTE INVENTARIO' })
+        .expect(201);
+
+      expect(await existenciaDe(varianteA)).toBe(antes);
+      const rastro = await request(app.getHttpServer())
+        .get(`/api/stock-units/trace/${fantasma}`)
+        .set(auth())
+        .expect(200);
+      expect(rastro.body.unit.status).toBe('WRITTEN_OFF');
     });
   });
 });
