@@ -120,4 +120,42 @@ describe('Huecos de la vitrina (e2e)', () => {
     huecos = await request(app.getHttpServer()).get('/api/inventory/exhibicion/huecos').set(auth()).expect(200);
     expect(huecos.body.some((x: { productId: string }) => x.productId === productId)).toBe(false);
   });
+
+  it('lo que llega a la vitrina por un traslado normal también tiene puesto, y al venderse queda el hueco', async () => {
+    // AMAWAD, 2026-12-05: la muestra del LOUBUT2 subió con un traslado y no
+    // con «Exhibir»; se vendió y la lista de Exhibición ni la mostraba.
+    const prod = await request(app.getHttpServer())
+      .post('/api/products')
+      .set(auth())
+      .send({ name: `E2EHUECO Traslado ${ts}`, basePrice: 100000, costPrice: 40000, variants: [{ size: '40', color: 'Negro' }] })
+      .expect(201);
+    const otro = prod.body.id as string;
+    const [caja] = (
+      await request(app.getHttpServer())
+        .post('/api/stock-units/intake')
+        .set(auth())
+        .send({ productId: otro, boxes: 1, unitsPerBox: 1, warehouseId: localId, unitCost: 40000 })
+        .expect(201)
+    ).body as typeof cajas;
+    await request(app.getHttpServer())
+      .post('/api/inventory/transfer')
+      .set(auth())
+      .send({ variantId: caja.variantId, fromWarehouseId: localId, toWarehouseId: vitrinaId, quantity: 1, stockUnitId: caja.id, requireConfirmation: false })
+      .expect(201);
+
+    const plantilla = await request(app.getHttpServer()).get(`/api/inventory/exhibicion/plantilla?vitrinaId=${vitrinaId}`).set(auth()).expect(200);
+    expect(plantilla.body.find((f: { productId: string }) => f.productId === otro)).toMatchObject({ enVitrina: 1, hueco: false });
+
+    await request(app.getHttpServer())
+      .post('/api/pos/sales')
+      .set(auth())
+      .send({
+        warehouseId: vitrinaId,
+        items: [{ variantId: caja.variantId, quantity: 1, unitPrice: 100000, stockUnitId: caja.id }],
+        payments: [{ method: 'EFECTIVO', amount: 100000 }],
+      })
+      .expect(201);
+    const huecos = await request(app.getHttpServer()).get('/api/inventory/exhibicion/huecos').set(auth()).expect(200);
+    expect(huecos.body.find((x: { productId: string }) => x.productId === otro)).toMatchObject({ enVitrina: 0, vendidasDeLaVitrina: 1 });
+  });
 });

@@ -292,6 +292,9 @@ export class StockLedgerService {
 
     stock.quantity = despues;
     await manager.getRepository(Stock).save(stock);
+    if (delta > 0) {
+      await this.darPuestoEnLaVitrina(manager, tenantId, warehouseId, variantId);
+    }
 
     // Los bultos solo se mueven si el producto los lleva. En una perfumería que
     // vende por gramos esto no aplica y el agregado es toda la verdad.
@@ -429,6 +432,12 @@ export class StockLedgerService {
     origen.quantity -= cantidad;
     destino.quantity += cantidad;
     await manager.getRepository(Stock).save([origen, destino]);
+    await this.darPuestoEnLaVitrina(
+      manager,
+      tenantId,
+      orden.hastaWarehouseId,
+      variantId,
+    );
 
     let unidades: { id: string; barcode: string }[] = [];
     let sinEtiqueta = 0;
@@ -554,6 +563,33 @@ export class StockLedgerService {
    * `pessimistic_write` para que dos ventas simultáneas de la última talla no
    * lean las dos el mismo saldo y la dejen en −1.
    */
+  /**
+   * Lo que entra a una vitrina gana su puesto en ella, venga por donde venga.
+   *
+   * La lista de Exhibición se arma con los puestos (`vitrina_plantilla`), y
+   * antes solo los daba el botón «Exhibir». Un par que llegaba a la vitrina por
+   * un traslado normal quedaba en la vitrina pero no en la lista: en AMAWAD la
+   * muestra del LOUBUT2 se vendió y nadie la veía faltar (2026-12-05). Acá,
+   * en el punto único, no hay camino que se lo salte. Para una bodega que no es
+   * vitrina el INSERT no encuentra fila y no hace nada.
+   */
+  private async darPuestoEnLaVitrina(
+    manager: EntityManager,
+    tenantId: string,
+    warehouseId: string,
+    variantId: string,
+  ): Promise<void> {
+    await manager.query(
+      `INSERT INTO vitrina_plantilla (tenant_id, vitrina_id, product_id)
+       SELECT w.tenant_id, w.id, pv.product_id
+         FROM warehouses w
+         JOIN product_variants pv ON pv.id = $3 AND pv.tenant_id = w.tenant_id
+        WHERE w.id = $2 AND w.tenant_id = $1 AND w.is_exhibition = true
+       ON CONFLICT DO NOTHING`,
+      [tenantId, warehouseId, variantId],
+    );
+  }
+
   private async bloquearStock(
     manager: EntityManager,
     orden: Pick<OrdenDeMovimiento, 'variantId' | 'warehouseId' | 'tenantId'>,
