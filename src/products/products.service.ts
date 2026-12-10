@@ -1460,7 +1460,34 @@ export class ProductsService {
       );
     }
 
+    // Lo más vendido de los últimos 30 días: una sola agregación por
+    // producto, unida a la consulta. Como subconsulta por fila se calculaba
+    // una vez por cada producto del catálogo.
+    if (opts?.sort === 'vendidos') {
+      qb.leftJoin(
+        `(SELECT pv_top.product_id AS product_id, SUM(si_top.quantity) AS vendidos
+            FROM sale_items si_top
+            INNER JOIN sales s_top ON s_top.id = si_top.sale_id
+            INNER JOIN product_variants pv_top ON pv_top.id = si_top.variant_id
+           WHERE s_top.tenant_id = :tenantId
+             AND s_top.status = 'COMPLETED'
+             AND s_top.created_at >= NOW() - INTERVAL '30 days'
+           GROUP BY pv_top.product_id)`,
+        'top',
+        'top.product_id = p.id',
+      ).addSelect('COALESCE(top.vendidos, 0)', 'vendidos_30d');
+    }
+    if (opts?.sort === 'recientes') {
+      qb.addSelect('p.created_at', 'product_created_at');
+    }
+
     switch (opts?.sort) {
+      case 'vendidos':
+        qb.orderBy('vendidos_30d', 'DESC').addOrderBy('inventory_quantity', 'DESC');
+        break;
+      case 'recientes':
+        qb.orderBy('product_created_at', 'DESC');
+        break;
       case 'stock-asc':
         qb.orderBy('inventory_quantity', 'ASC');
         break;
@@ -1479,7 +1506,10 @@ export class ProductsService {
       .addOrderBy('p.id', 'ASC')
       .limit(limit + 1)
       .offset(offset)
-      .getRawMany<{ id: string }>();
+      .getRawMany<{ id: string; vendidos_30d?: string | number }>();
+    const vendidosPorProducto = new Map(
+      raw.map((row) => [row.id, Number(row.vendidos_30d) || 0]),
+    );
     const pageIds = raw.slice(0, limit).map((row) => row.id);
     if (pageIds.length === 0) return { data: [], hasMore: false };
 
@@ -1610,6 +1640,10 @@ export class ProductsService {
           closedBoxCount: closedBoxes.filter(
             (box) => box.productId === product.id,
           ).length,
+          // Solo con `sort=vendidos`: unidades vendidas en los últimos 30 días.
+          ...(opts?.sort === 'vendidos'
+            ? { vendidos30d: vendidosPorProducto.get(product.id) ?? 0 }
+            : {}),
           variants: productVariants,
         },
       ];
