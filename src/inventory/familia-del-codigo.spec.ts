@@ -112,3 +112,27 @@ describe('la familia de un código', () => {
     expect(f.tallas.find((t) => t.talla === '42')?.esLaDelCodigo).toBe(true);
   });
 });
+
+describe('lo que necesita el panel del Inicio', () => {
+  const conPrecios = armarFamilia({
+    producto: { ...producto, basePrice: '180000' },
+    variantes: variantes.map((v) => (v.id === 'v42' ? { ...v, priceOverride: 200000 } : v)),
+    stocks,
+    bodegas,
+    unidades,
+    codigo: {},
+  });
+
+  it('cada talla dice lo que vale: su precio propio o el del producto', () => {
+    expect(conPrecios.producto.precio).toBe(180000);
+    expect(conPrecios.tallas.find((t) => t.talla === '41')?.precio).toBe(180000);
+    expect(conPrecios.tallas.find((t) => t.talla === '42')?.precio).toBe(200000);
+  });
+
+  it('pares y cajas traen el id de su bodega, y la caja la talla que la representa', () => {
+    const par = conPrecios.tallas.find((t) => t.talla === '41')!.pares[0];
+    expect(par.bodegaId).toBe('W1');
+    const caja = conPrecios.cajas.find((c) => c.codigo === 'CAJA2')!;
+    expect(caja).toMatchObject({ bodegaId: 'W2', variantId: 'vcaja' });
+  });
+});

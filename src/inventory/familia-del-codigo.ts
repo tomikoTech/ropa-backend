@@ -22,6 +22,8 @@ export interface VarianteFuente {
   barcode?: string | null;
   sku?: string | null;
   isActive?: boolean;
+  /** Precio propio de la talla; sin él vale el del producto. */
+  priceOverride?: number | string | null;
 }
 
 export interface StockFuente {
@@ -55,6 +57,7 @@ export interface ProductoFuente {
   skuPrefix?: string | null;
   brand?: string | null;
   imageUrl?: string | null;
+  basePrice?: number | string | null;
 }
 
 export interface CantidadPorBodega {
@@ -71,6 +74,7 @@ export interface ParDeLaFamilia {
   talla: string;
   estado: string;
   bodega: string;
+  bodegaId: string;
   /** Está en una vitrina: ya está exhibido. */
   enVitrina: boolean;
   /** Es el código que se consultó. */
@@ -83,6 +87,8 @@ export interface TallaDeLaFamilia {
   color: string;
   codigo: string | null;
   sku: string | null;
+  /** Lo que vale esa talla: su precio propio o, sin él, el del producto. */
+  precio: number;
   total: number;
   /**
    * De ese total, cuántos están dentro de cajas cerradas. Una caja sin
@@ -102,6 +108,9 @@ export interface CajaDeLaFamilia {
   codigo: string;
   estado: string;
   bodega: string;
+  bodegaId: string;
+  /** La talla que la representa (en una curva, la variante «Caja»). */
+  variantId: string | null;
   enVitrina: boolean;
   pares: number;
   esElCodigo: boolean;
@@ -116,6 +125,7 @@ export interface Familia {
     referencia: string | null;
     marca: string | null;
     imageUrl: string | null;
+    precio: number;
   };
   /** La talla del código consultado, si se sabe. */
   tallaDelCodigo: string | null;
@@ -159,6 +169,7 @@ export function armarFamilia(fuente: {
     talla: (u.sizeName ?? '').trim(),
     estado: u.status,
     bodega: bodega(u.warehouseId),
+    bodegaId: u.warehouseId,
     enVitrina: vitrinas.has(u.warehouseId),
     esElCodigo: u.id === unidadDelCodigo?.id,
   });
@@ -222,6 +233,10 @@ export function armarFamilia(fuente: {
         color: (v.colorName ?? '').trim(),
         codigo: v.barcode ?? null,
         sku: v.sku ?? null,
+        precio:
+          Number(v.priceOverride) > 0
+            ? Number(v.priceOverride)
+            : Number(fuente.producto.basePrice) || 0,
         total: porBodega.reduce((t, b) => t + b.cantidad, 0),
         enCajas,
         porBodega,
@@ -244,6 +259,8 @@ export function armarFamilia(fuente: {
     codigo: u.barcode,
     estado: u.status,
     bodega: bodega(u.warehouseId),
+    bodegaId: u.warehouseId,
+    variantId: u.variantId,
     enVitrina: vitrinas.has(u.warehouseId),
     pares: Number(u.quantity) || 0,
     esElCodigo: u.id === unidadDelCodigo?.id,
@@ -285,6 +302,7 @@ export function armarFamilia(fuente: {
       referencia: fuente.producto.skuPrefix ?? null,
       marca: (fuente.producto.brand ?? '').trim() || null,
       imageUrl: fuente.producto.imageUrl ?? null,
+      precio: Number(fuente.producto.basePrice) || 0,
     },
     tallaDelCodigo: tallas.find((t) => t.esLaDelCodigo)?.talla ?? null,
     tallas,

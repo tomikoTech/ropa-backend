@@ -1890,14 +1890,26 @@ export class StockUnitsService {
             .getRepository(Stock)
             .find({ where: { variantId: In(variantIds), tenantId } })
         : Promise.resolve([]),
-      this.unitRepo.find({
-        where: { productId, tenantId },
-        relations: ['size'],
-        order: { createdAt: 'ASC' },
-        // Un modelo grande tiene cientos de pares vendidos: con esto basta
-        // para ver la familia; el historial completo vive en Cajas.
-        take: 600,
-      }),
+      // Un modelo grande tiene cientos de pares vendidos: con un tope basta
+      // para ver la familia, y el historial completo vive en Cajas. Pero lo
+      // que está **en existencia** va primero: ordenado solo por antigüedad,
+      // el tope se llenaba de vendidos y los pares del estante no salían.
+      this.unitRepo
+        .createQueryBuilder('u')
+        .leftJoinAndSelect('u.size', 'size')
+        .where('u.product_id = :productId', { productId })
+        .andWhere('u.tenant_id = :tenantId', { tenantId })
+        // `take` no admite ordenar por una expresión (TypeORM la toma por un
+        // alias y revienta); la talla es de muchos a uno, así que `limit`
+        // corta filas de unidades sin partir nada.
+        .addSelect(
+          `CASE WHEN u.status = 'IN_STOCK' THEN 0 ELSE 1 END`,
+          'prioridad',
+        )
+        .orderBy('prioridad', 'ASC')
+        .addOrderBy('u.created_at', 'ASC')
+        .limit(1500)
+        .getMany(),
       this.dataSource.getRepository(Warehouse).find({ where: { tenantId } }),
     ]);
 
@@ -1910,6 +1922,7 @@ export class StockUnitsService {
         barcode: v.barcode,
         sku: v.sku,
         isActive: v.isActive,
+        priceOverride: v.priceOverride,
       })),
       stocks,
       bodegas: bodegas.map((b) => ({

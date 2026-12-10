@@ -339,10 +339,18 @@ export class ScanService {
       };
     }
 
-    const variant = await this.variantRepo.findOne({
-      where: { barcode: code, tenantId },
-      relations: { product: true },
-    });
+    // El código de la talla y, si no, su SKU: una talla sin código de barras
+    // (perfumería, productos cargados a mano) también se vende o se traslada
+    // desde un enlace del Inicio. El código de barras va primero.
+    const variant =
+      (await this.variantRepo.findOne({
+        where: { barcode: code, tenantId },
+        relations: { product: true },
+      })) ??
+      (await this.variantRepo.findOne({
+        where: { sku: code, tenantId },
+        relations: { product: true },
+      }));
     if (!variant) {
       throw new NotFoundException(noExisteEseCodigo(code));
     }
