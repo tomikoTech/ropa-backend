@@ -197,9 +197,15 @@ export class StorefrontService {
 
   /**
    * La bodega «solo nosotros» de un enlace privado (`?bodega=<código>`), o
-   * `null` si no vino código. Un código que no es de esta tienda, o de una
-   * bodega que ya no es privada, se rechaza: seguir con el catálogo público
-   * haría que el local pidiera de la bodega equivocada sin enterarse.
+   * `null` si no vino código.
+   *
+   * Un código que no es de esta tienda se rechaza: seguir con el catálogo
+   * público haría que el local pidiera de la bodega equivocada sin enterarse.
+   *
+   * Un código de una bodega que **dejó** de ser privada, o que se unificó con
+   * la principal y se desactivó, abre el catálogo público: su existencia ya
+   * está ahí. Los locales tienen ese enlace guardado y siguen pidiendo con él;
+   * así pasó en Distri Amber al unificar LOCALES (14-dic-2026).
    */
   private async bodegaDelEnlace(
     tenantId: string,
@@ -207,17 +213,17 @@ export class StorefrontService {
   ): Promise<{ id: string; name: string } | null> {
     if (!codigo?.trim()) return null;
     const [bodega] = await this.stockRepo.manager.query<
-      { id: string; name: string }[]
+      { id: string; name: string; privada: boolean }[]
     >(
-      `SELECT id, name FROM warehouses
-        WHERE tenant_id = $1 AND codigo_web = $2 AND is_private AND is_active`,
+      `SELECT id, name, (is_private AND is_active) AS privada FROM warehouses
+        WHERE tenant_id = $1 AND codigo_web = $2`,
       [tenantId, codigo.trim()],
     );
     if (!bodega)
       throw new NotFoundException(
         'Ese enlace de bodega ya no sirve. Pídele el enlace nuevo a la tienda.',
       );
-    return bodega;
+    return bodega.privada ? { id: bodega.id, name: bodega.name } : null;
   }
 
   async getActiveStores() {

@@ -119,7 +119,11 @@ describe('Enlace de la bodega «solo nosotros» (e2e)', () => {
 
   it('desmarcarla y volverla a marcar conserva el enlace que ya tienen los locales', async () => {
     await http().patch(`/api/inventory/warehouses/${localesId}`).set(auth()).send({ isPrivate: false }).expect(200);
-    await catalogo(`?bodega=${codigo}`).expect(404);
+    // Desmarcada, su existencia es pública: el enlace guardado abre el catálogo
+    // de todos (ya con LOCALES sumada), no un error.
+    const publico = (await catalogo(`?bodega=${codigo}`).expect(200)).body;
+    expect(publico.tienda.bodega).toBeNull();
+    expect(existencias(publico)).toBe(6);
     const w = (
       await http().patch(`/api/inventory/warehouses/${localesId}`).set(auth()).send({ isPrivate: true }).expect(200)
     ).body;
