@@ -1767,9 +1767,26 @@ export class PosService {
           0,
         );
 
+        // Los pares y cajas que la venta tiene hoy. Pedir uno que no esté acá
+        // es **cambiar** lo que se entregó —el código de barras de ese zapato,
+        // o ese zapato por otro—, no retocar un precio.
+        const propiasAntes = new Set(
+          [
+            ...(await this.unidadesDeLaVenta(manager, sale, tenantId)).values(),
+          ].flat(),
+        );
+        const pideUnBultoNuevo = requestedItems.some((item) =>
+          (item.stockUnitIds ?? []).some((uid) => !propiasAntes.has(uid)),
+        );
+
         // Si solo cambió el precio, conservar las mismas entidades SaleItem y
         // todos los movimientos de inventario. Se empareja por variante y
         // cantidad porque el DTO representa la lista completa de líneas.
+        //
+        // Pero no si se pidió un par que la venta no tenía: con la misma
+        // talla y la misma cantidad la factura «parecía igual», se quedaba con
+        // el par viejo y el inventario no se movía. Cambiar el código de un
+        // zapato no hacía nada, y sin avisar.
         const unmatchedPrevious = [...sale.items];
         const reusablePairs = requestedItems.map((input) => {
           const index = unmatchedPrevious.findIndex(
@@ -1781,6 +1798,7 @@ export class PosService {
           return { input, previous: unmatchedPrevious.splice(index, 1)[0] };
         });
         const canReuseSaleItems =
+          !pideUnBultoNuevo &&
           unmatchedPrevious.length === 0 &&
           reusablePairs.every((pair) => pair !== null);
 
@@ -1971,6 +1989,36 @@ export class PosService {
                     },
                   })
                 : [];
+            // Un código que la venta no tenía y que no está disponible —ya
+            // vendido, de otra talla o de otra tienda— **no se cambia por
+            // otro par cualquiera**. Antes caía a la cascada por antigüedad:
+            // se pedía el código X y se vendía otro, y la cuenta de lo que
+            // salió y lo que entró dejaba de corresponder a lo que se entregó.
+            if (!keptUnit && item.stockUnitIds?.length) {
+              const encontrados = new Set(pedidos.map((u) => u.id));
+              const faltan = item.stockUnitIds.filter(
+                (uid) => !propiasAntes.has(uid) && !encontrados.has(uid),
+              );
+              if (faltan.length) {
+                const filas: {
+                  barcode: string;
+                  status: string;
+                  variant_id: string;
+                }[] = await manager.query(
+                  `SELECT barcode, status::text AS status, variant_id
+                       FROM stock_units WHERE id = ANY($1::uuid[]) AND tenant_id = $2`,
+                  [faltan, tenantId],
+                );
+                const una = filas[0];
+                throw new BadRequestException(
+                  !una
+                    ? 'Ese código de barras no existe en esta tienda.'
+                    : una.variant_id !== variant.id
+                      ? `El código ${una.barcode} es de otra talla o referencia.`
+                      : `El código ${una.barcode} no está disponible (${una.status === 'SOLD' ? 'ya está vendido' : una.status.toLowerCase()}).`,
+                );
+              }
+            }
             // Un solo bulto que cubre la línea entera es **el** bulto de la
             // línea. Varios pares sueltos no caben en una columna sola, y esa
             // línea sigue guardándose sin código como siempre.
