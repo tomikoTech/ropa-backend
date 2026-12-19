@@ -235,6 +235,54 @@ export class CarteraService {
     );
   }
 
+  /**
+   * El cliente del historial impreso, con **lo que debe hoy**: el papel de
+   * abonos termina siempre en «¿y cuánto me falta?».
+   */
+  async clienteDelHistorial(
+    tenantId: string,
+    clienteId: string,
+  ): Promise<{
+    nombre: string;
+    documento: string | null;
+    telefono: string | null;
+    saldo: number;
+    facturasConSaldo: number;
+  } | null> {
+    const [c]: {
+      nombre: string;
+      documento: string | null;
+      telefono: string | null;
+      saldo: string;
+      facturas: string;
+    }[] = await this.dataSource.query(
+      `SELECT trim(coalesce(c.first_name,'') || ' ' || coalesce(c.last_name,'')) AS nombre,
+              c.document_number AS documento,
+              c.phone AS telefono,
+              coalesce((SELECT sum(ar.total_amount - ar.paid_amount)
+                          FROM accounts_receivable ar
+                          JOIN sales s ON s.id = ar.sale_id
+                         WHERE ar.tenant_id = $1 AND ar.client_id = c.id
+                           AND ar.is_fully_paid = false AND s.status <> 'CANCELLED'), 0)::text AS saldo,
+              (SELECT count(*)
+                 FROM accounts_receivable ar
+                 JOIN sales s ON s.id = ar.sale_id
+                WHERE ar.tenant_id = $1 AND ar.client_id = c.id
+                  AND ar.is_fully_paid = false AND s.status <> 'CANCELLED')::text AS facturas
+         FROM clients c
+        WHERE c.tenant_id = $1 AND c.id = $2`,
+      [tenantId, clienteId],
+    );
+    if (!c) return null;
+    return {
+      nombre: c.nombre || 'Sin nombre',
+      documento: c.documento,
+      telefono: c.telefono,
+      saldo: aCentavos(c.saldo) / 100,
+      facturasConSaldo: Number(c.facturas) || 0,
+    };
+  }
+
   async nombreDeLaTienda(tenantId: string): Promise<string> {
     const [s]: { store_name: string }[] = await this.dataSource.query(
       `SELECT store_name FROM store_settings WHERE tenant_id = $1`,

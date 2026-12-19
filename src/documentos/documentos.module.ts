@@ -7,6 +7,7 @@ import { UploadsModule } from '../uploads/uploads.module.js';
 import { ConsignmentsModule } from '../consignments/consignments.module.js';
 import { StoreSettings } from '../storefront/entities/store-settings.entity.js';
 import { Tenant } from '../tenants/entities/tenant.entity.js';
+import { CarteraModule } from '../cartera/cartera.module.js';
 
 /**
  * Los PDF que se le mandan al cliente: factura y estado de cuenta. Ver
@@ -17,6 +18,7 @@ import { Tenant } from '../tenants/entities/tenant.entity.js';
     PosModule,
     ConsignmentsModule,
     UploadsModule,
+    CarteraModule,
     TypeOrmModule.forFeature([StoreSettings, Tenant]),
   ],
   controllers: [DocumentosController],

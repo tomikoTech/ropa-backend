@@ -31,6 +31,8 @@ import {
   type DatosDeLaTienda,
 } from './factura-pdf.js';
 import { pdfDeEstadoDeCuenta } from './estado-de-cuenta-pdf.js';
+import { pdfDeHistorialDeAbonos } from './historial-de-abonos-pdf.js';
+import { CarteraService } from '../cartera/cartera.service.js';
 import { facturaDeTerceros, nombreDelArchivo } from './factura-de-terceros.js';
 
 @Injectable()
@@ -39,6 +41,7 @@ export class DocumentosService {
     private readonly pos: PosService,
     private readonly terceros: ConsignmentsService,
     private readonly r2: R2Service,
+    private readonly cartera: CarteraService,
     @InjectRepository(StoreSettings)
     private readonly settingsRepo: Repository<StoreSettings>,
     @InjectRepository(Tenant)
@@ -210,6 +213,35 @@ export class DocumentosService {
     return {
       url: await this.subir(tenantId, `estados-de-cuenta/${archivo}.pdf`, pdf),
     };
+  }
+
+  /**
+   * El historial de abonos —de un cliente o de todos— en PDF, para imprimir.
+   * No se sube a R2: se abre en el navegador y se imprime o se guarda.
+   */
+  async pdfDeHistorialDeAbonos(
+    tenantId: string,
+    filtro: { clienteId?: string; desde?: string; hasta?: string },
+  ): Promise<Buffer> {
+    const cliente = filtro.clienteId
+      ? await this.cartera.clienteDelHistorial(tenantId, filtro.clienteId)
+      : null;
+    if (filtro.clienteId && !cliente)
+      throw new NotFoundException('Cliente no encontrado');
+    const historial = await this.cartera.abonosDeClientes(tenantId, {
+      terceroId: filtro.clienteId,
+      desde: filtro.desde,
+      hasta: filtro.hasta,
+    });
+    return pdfDeHistorialDeAbonos(await this.datosDeLaTienda(tenantId), {
+      cliente,
+      desde: historial.desde,
+      hasta: historial.hasta,
+      generadoEl: new Date().toISOString(),
+      renglones: historial.dias.flatMap((d) => d.renglones),
+      resumen: historial.resumen,
+      truncado: historial.truncado,
+    });
   }
 
   /**
